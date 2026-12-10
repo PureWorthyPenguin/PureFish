@@ -17,6 +17,7 @@ local SESSION_EXPIRE_SECONDS = 300
 local sessionTotal = 0
 local sessionItems = {} -- [itemName] = { count = n, icon = texture }
 local sessionStartWallTime = nil
+local sessionLastActivityAt = nil
 local sessionStartSkill = nil
 local sessionGetaways = 0
 local sessionVendorCopper = 0
@@ -43,7 +44,8 @@ local function SaveSessionToDB()
 	if not charData then
 		return
 	end
-	if not sessionStartWallTime then
+	if not sessionStartWallTime or not sessionLastActivityAt
+		or (time() - sessionLastActivityAt) > SESSION_EXPIRE_SECONDS then
 		charData.session = nil
 		return
 	end
@@ -51,7 +53,7 @@ local function SaveSessionToDB()
 		total = sessionTotal,
 		items = sessionItems,
 		startWallTime = sessionStartWallTime,
-		lastActivityAt = time(),
+		lastActivityAt = sessionLastActivityAt,
 		startSkill = sessionStartSkill,
 		getaways = sessionGetaways,
 		vendorCopper = sessionVendorCopper,
@@ -72,10 +74,32 @@ local function LoadSessionFromDB()
 	sessionTotal = tonumber(s.total) or 0
 	sessionItems = type(s.items) == "table" and s.items or {}
 	sessionStartWallTime = tonumber(s.startWallTime)
+	sessionLastActivityAt = tonumber(s.lastActivityAt)
 	sessionStartSkill = tonumber(s.startSkill)
 	sessionGetaways = tonumber(s.getaways) or 0
 	sessionVendorCopper = tonumber(s.vendorCopper) or 0
 	sessionAHCopper = tonumber(s.ahCopper) or 0
+end
+
+local function ClearSessionState()
+	sessionTotal = 0
+	sessionStartWallTime = nil
+	sessionLastActivityAt = nil
+	sessionStartSkill = nil
+	sessionGetaways = 0
+	sessionVendorCopper = 0
+	sessionAHCopper = 0
+	wipe(sessionItems)
+	SaveSessionToDB()
+end
+
+local function ExpireSessionIfStale()
+	if sessionStartWallTime and sessionLastActivityAt
+		and (time() - sessionLastActivityAt) > SESSION_EXPIRE_SECONDS then
+		ClearSessionState()
+		return true
+	end
+	return false
 end
 
 local function FormatCoins(copper)
@@ -121,14 +145,27 @@ local lureAlertArmed = false
 local lastNudgeChatAt = -math.huge
 
 local function EnsureSessionStarted()
+	ExpireSessionIfStale()
+	local nowWall = time()
 	if not sessionStartWallTime then
-		sessionStartWallTime = time()
+		sessionStartWallTime = nowWall
 	end
+	sessionLastActivityAt = nowWall
 	if not sessionStartSkill and ns.GetFishingSkillInfo then
 		local rank = ns.GetFishingSkillInfo()
 		if rank then
 			sessionStartSkill = rank
 		end
+	end
+end
+
+function ns.OnFishingCastStart()
+	local expired = ExpireSessionIfStale()
+	if sessionStartWallTime then
+		sessionLastActivityAt = time()
+	end
+	if expired and ns.UpdatePill then
+		ns.UpdatePill()
 	end
 end
 
@@ -214,18 +251,12 @@ function ns.NudgeLureIfMissing(reason)
 end
 
 function ns.GetSessionStats()
+	ExpireSessionIfStale()
 	return sessionTotal, sessionItems
 end
 
 function ns.ResetSessionStats()
-	sessionTotal = 0
-	sessionStartWallTime = nil
-	sessionStartSkill = nil
-	sessionGetaways = 0
-	sessionVendorCopper = 0
-	sessionAHCopper = 0
-	wipe(sessionItems)
-	SaveSessionToDB()
+	ClearSessionState()
 	if ns.UpdatePill then
 		ns.UpdatePill()
 	end
@@ -254,6 +285,7 @@ end
 
 -- Shared tooltip builder for Addon Compartment & Minimap Button
 function ns.PopulateStatusTooltip(tooltip, includeDragHint)
+	ExpireSessionIfStale()
 	tooltip:SetText("PureFish", 1, 0.82, 0)
 
 	local poleText = ns.IsPoleEquipped() and "|cff55ff55Equipped|r" or "|cffaaaaaaNot Equipped|r"
@@ -339,6 +371,7 @@ local function UpdatePillContents()
 	if not pillFrame then
 		return
 	end
+	ExpireSessionIfStale()
 
 	local db = ns.GetDB and ns.GetDB()
 
@@ -424,6 +457,7 @@ function ns.UpdatePill()
 	if not pillFrame then
 		return
 	end
+	ExpireSessionIfStale()
 	local db = ns.GetDB and ns.GetDB()
 	local wantShow = db and db.showFishingPill and ns.IsPoleEquipped() and not InCombatLockdown()
 		and not ns.SafeBool(UnitAffectingCombat("player"))
@@ -500,6 +534,7 @@ function ns.InitPill()
 	end)
 
 	PopulateSessionTooltip = function(owner)
+		ExpireSessionIfStale()
 		GameTooltip:SetOwner(owner, GetPillTooltipAnchor())
 		GameTooltip:SetText("PureFish Session", 1, 0.82, 0)
 		if sessionStartWallTime then

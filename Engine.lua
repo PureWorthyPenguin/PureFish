@@ -661,6 +661,9 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
 		if ns.IsFishingSpell(arg3) or ns.IsChannelingFishing() then
 			chanStartAt = GetTime()
 			shortEndAt = nil
+			if ns.OnFishingCastStart then
+				ns.OnFishingCastStart()
+			end
 			EnsureCastBarHooked()
 			ns.RefreshCastBarVisibility()
 			if ns.OnFishingCVarsStart then

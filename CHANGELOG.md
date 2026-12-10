@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.4
+
+- Fixed fishing session stats not auto-resetting after 5 minutes of inactivity while staying logged in (expiration is now enforced live when casting, updating the Pill, or opening tooltips, and `PLAYER_LOGOUT` preserves the actual last fishing activity timestamp instead of overwriting it).
+
 ## v1.1.3
 
 - Added a native **Alert Sound** dropdown + **Test** button under **Chime & Pulse When Lure Is Expiring (<= 30s)** with 13 curated Blizzard sounds (default: **Alarm Bell**, plus a **None (Visual Pulse Only)** option).
